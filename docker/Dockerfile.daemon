@@ -1,0 +1,54 @@
+FROM node:22-bookworm-slim AS builder
+WORKDIR /app
+
+RUN corepack enable && corepack prepare pnpm@10.0.0 --activate
+
+COPY package.json pnpm-workspace.yaml tsconfig.base.json ./
+COPY packages/protocol/package.json ./packages/protocol/
+COPY apps/daemon/package.json ./apps/daemon/
+
+RUN pnpm install --filter @xernerx-hosting/protocol... --filter @xernerx-hosting/daemon...
+
+COPY packages/protocol ./packages/protocol
+COPY apps/daemon ./apps/daemon
+
+RUN pnpm --filter @xernerx-hosting/protocol build \
+	&& pnpm --filter @xernerx-hosting/daemon build
+
+FROM node:22-bookworm-slim AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+ENV DAEMON_HOST=0.0.0.0
+ENV DAEMON_PORT=8090
+ENV NODE_ID=local-node
+ENV NODE_SECRET=""
+ENV DAEMON_DOMAIN=""
+ENV PROJECTS_ROOT=/opt/xernerx/projects
+ENV HOST_PROC_PATH=/host/proc
+ENV SSH_AUTHORIZED_KEYS_PATH=/host/ssh/authorized_keys
+ENV CADDY_ADMIN_URL=http://127.0.0.1:2019
+
+# Install Docker CLI + Buildx + Compose plugin, Git, curl, and Python3 (for zero-compile PTY shells)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+		ca-certificates curl git python3 gnupg bash \
+	&& install -m 0755 -d /etc/apt/keyrings \
+	&& curl -fsSL https://download.docker.com/linux/debian/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg \
+	&& chmod a+r /etc/apt/keyrings/docker.gpg \
+	&& echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/debian bookworm stable" > /etc/apt/sources.list.d/docker.list \
+	&& apt-get update \
+	&& apt-get install -y --no-install-recommends docker-ce-cli docker-buildx-plugin docker-compose-plugin \
+	&& curl -sSL https://railpack.com/install.sh | sh || true \
+	&& rm -rf /var/lib/apt/lists/* \
+	&& corepack enable && corepack prepare pnpm@10.0.0 --activate
+
+COPY --from=builder /app/package.json /app/pnpm-workspace.yaml ./
+COPY --from=builder /app/packages/protocol/package.json ./packages/protocol/
+COPY --from=builder /app/packages/protocol/dist ./packages/protocol/dist
+COPY --from=builder /app/apps/daemon/package.json ./apps/daemon/
+COPY --from=builder /app/apps/daemon/dist ./apps/daemon/dist
+
+RUN pnpm install --prod --filter @xernerx-hosting/protocol --filter @xernerx-hosting/daemon
+
+EXPOSE 8090
+
+CMD ["node", "apps/daemon/dist/index.js"]

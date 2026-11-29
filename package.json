@@ -1,0 +1,21 @@
+{
+	"name": "xernerx-hosting",
+	"private": true,
+	"version": "0.1.0",
+	"packageManager": "pnpm@10.0.0",
+	"scripts": {
+		"dev": "pnpm --filter @xernerx-hosting/daemon dev",
+		"dev:daemon": "pnpm --filter @xernerx-hosting/daemon dev",
+		"build": "pnpm -r --workspace-concurrency=1 build",
+		"typecheck": "pnpm -r typecheck",
+		"test": "pnpm -r test",
+		"format": "prettier --write ."
+	},
+	"devDependencies": {
+		"@types/node": "^22.15.0",
+		"prettier": "^3.5.3",
+		"tsx": "^4.19.3",
+		"typescript": "^5.8.3",
+		"vitest": "^3.1.2"
+	}
+}
